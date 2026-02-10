@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Active Scaffolding Tutor: Triadic Primes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; background-color: #f1f5f9; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        
+        /* --- 1. REALISTIC SCRATCH CARD (HINTING) --- */
+        .scratch-wrapper {
+            display: inline-block;
+            position: relative;
+            vertical-align: bottom;
+            margin: 0 2px;
+            user-select: none;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.3);
+        }
+        /* The hidden text underneath */
+        .scratch-text {
+            visibility: visible; 
+            color: #1e293b; /* slate-800 - normal text color */
+            background-color: transparent; /* No background */
+            padding: 0 4px; /* Match original blur padding */
+            border-radius: 4px;
+            font-weight: 400; /* Normal weight */
+        }
+        /* The canvas overlay */
+        .scratch-canvas {
+            position: absolute;
+            top: -2px;
+            left: -2px;
+            cursor: crosshair;
+            border-radius: 4px;
+            z-index: 10;
+            transition: opacity 0.5s ease;
+            box-shadow: none; /* Remove hard shadow for softer look */
+        }
+        .scratch-canvas.locked {
+            cursor: not-allowed;
+        }
+        /* Lock Overlay */
+        .scratch-lock {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            pointer-events: none;
+            color: #475569;
+            opacity: 0.8;
+        }
+
+        /* --- 2. EXPLAINING (STICKER) --- */
+        .term-trigger {
+            border-bottom: 2px dashed #6366f1;
+            color: #4f46e5;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .term-trigger:hover { background-color: #e0e7ff; }
+
+        /* The blurred state for Low Resp Explaining */
+        .content-blurred {
+            filter: blur(5px);
+            pointer-events: none;
+            transition: filter 0.5s ease;
+        }
+
+        .floating-sticker {
+            position: absolute;
+            z-index: 100;
+            background: #fff;
+            border: 2px solid #818cf8;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1);
+            width: 280px;
+            border-radius: 12px;
+            cursor: grab;
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform-origin: center center;
+            overflow: hidden;
+        }
+        .floating-sticker:active { cursor: grabbing; transform: scale(1.02); }
+        .sticker-header { background: #e0e7ff; padding: 12px 16px; font-weight: bold; color: #4338ca; display: flex; align-items: center; gap: 8px; }
+        .sticker-body { padding: 16px; font-size: 0.9rem; color: #334155; line-height: 1.5; }
+        .sticker-footer { background: #f8fafc; padding: 8px; text-align: center; font-size: 0.75rem; color: #64748b; border-top: 1px solid #e2e8f0; font-weight: 500; }
+
+        /* --- 3. INSTRUCTING (PARSONS) --- */
+        .parsons-container { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-top: 8px; }
+        .parsons-item { background: white; border: 1px solid #cbd5e1; padding: 10px 12px; margin-bottom: 6px; border-radius: 6px; cursor: grab; display: flex; gap: 10px; align-items: center; font-size: 0.9rem; box-shadow: 0 1px 2px rgba(0,0,0,0.05); transition: all 0.2s; justify-content: space-between; }
+        .parsons-item:active { cursor: grabbing; transform: scale(1.01); z-index: 20; }
+        .parsons-item.correct { border-color: #22c55e; background-color: #f0fdf4; }
+        .parsons-item.wrong { border-color: #ef4444; background-color: #fef2f2; }
+        .step-badge { font-size: 0.7rem; font-weight: bold; background: #e0e7ff; color: #4338ca; padding: 2px 6px; border-radius: 4px; border: 1px solid #c7d2fe; margin-left: 8px; white-space: nowrap; }
+
+        /* --- 4. MODELING (ACTIVE COMPLETION) --- */
+        .modeling-box { border-left: 4px solid #f59e0b; background: #fffbeb; border-radius: 0 8px 8px 0; overflow: hidden; margin-top: 8px; transition: all 0.3s ease; }
+        .modeling-header { padding: 10px 15px; background: #fef3c7; color: #92400e; font-weight: bold; font-size: 0.9rem; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        
+        .modeling-content { max-height: 0; overflow: hidden; transition: max-height 0.5s ease-out; }
+        .modeling-content.expanded { max-height: 800px; } 
+
+        /* Faded Steps Styles */
+        .faded-step { margin: 12px 15px; font-family: monospace; font-size: 0.85rem; color: #78350f; opacity: 0.4; transition: all 0.3s; filter: blur(1px); }
+        .faded-step.active { opacity: 1; filter: blur(0); font-weight: bold; background: rgba(255,255,255,0.8); padding: 10px; border-radius: 6px; border: 1px solid #fcd34d; box-shadow: 0 2px 4px rgba(245, 158, 11, 0.1); }
+        .faded-step.completed { opacity: 1; filter: blur(0); color: #15803d; border-left: 2px solid #22c55e; padding-left: 10px; }
+        
+        .faded-blank { display: inline-block; min-width: 40px; border-bottom: 2px solid #f59e0b; color: transparent; cursor: default; text-align: center; margin: 0 4px; transition: all 0.3s; }
+        .faded-blank.filled { color: #15803d; border-bottom-color: transparent; font-weight: bold; background: #dcfce7; padding: 0 6px; border-radius: 4px; }
+        
+        .choice-container { display: flex; gap: 8px; margin: 8px 15px 15px 15px; animation: slideDown 0.2s; flex-wrap: wrap; }
+        .choice-btn { font-size: 0.75rem; padding: 6px 12px; background: white; border: 1px solid #f59e0b; color: #b45309; border-radius: 20px; cursor: pointer; transition: all 0.2s; font-family: monospace; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .choice-btn:hover { background: #fef3c7; transform: translateY(-1px); }
+
+        /* General UI */
+        .question-btn { transition: all 0.2s; }
+        .question-btn:hover { transform: translateX(2px); border-color: #818cf8; }
+        .question-btn:disabled { opacity: 0.6; cursor: not-allowed; background: #f1f5f9; border-color: transparent; }
+        
+        /* Animations */
+        @keyframes popIn { from { transform: scale(0.9) translateY(10px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+        .shake { animation: shake 0.3s; }
+        .slide-in { animation: slideIn 0.3s ease-out forwards; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800">
+
+    <!-- Header -->
+    <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 z-30 shadow-sm flex-shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white shadow-sm">
+                <i data-lucide="book-open" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-slate-800 text-lg leading-tight">Proof Tutor</h1>
+                <p class="text-[10px] text-slate-500 font-medium tracking-wide">Interactive Scaffolding Demo</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-8">
+            <!-- Responsibility Slider -->
+            <div class="flex flex-col items-center">
+                <div class="flex justify-between w-36 text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                    <span>Low Resp</span>
+                    <span>High Resp</span>
+                </div>
+                <input type="range" id="responsibility-slider" min="0" max="100" value="30" step="10"
+                    class="w-36 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 hover:bg-slate-300 transition-colors">
+            </div>
+
+            <!-- Progress -->
+            <div class="flex flex-col items-end">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Progress</span>
+                <div class="flex items-center gap-2">
+                    <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="progress-bar" class="h-full bg-indigo-500 w-0 transition-all duration-500"></div>
+                    </div>
+                    <span id="turn-display" class="text-xs font-bold text-indigo-600">0/12</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex overflow-hidden relative">
+        
+        <!-- LEFT: Learning Material -->
+        <aside class="w-1/3 bg-white border-r border-slate-200 flex flex-col z-10 overflow-hidden shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
+            <div class="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center backdrop-blur-sm">
+                <h2 class="font-bold text-slate-700 text-sm flex items-center gap-2">
+                    <i data-lucide="file-text" class="w-4 h-4 text-indigo-500"></i> Proof A
+                </h2>
+            </div>
+            <div class="flex-1 overflow-y-auto p-6 space-y-6 text-sm leading-relaxed bg-white" id="material-content">
+                <div class="prose prose-sm max-w-none text-slate-700">
+                    <h3 class="font-bold text-lg text-slate-900 mb-4">Theorem: There are infinitely many triadic primes.</h3>
+                    
+                    <p class="mb-2"><strong>Proof:</strong></p>
+                    <div class="pl-4 border-l-2 border-slate-100 space-y-4">
+                        <p>Consider a product of two monadic numbers: \((4j + 1)(4k + 1)\)</p>
+                        <p class="pl-4">\(= 16jk + 4j + 4k + 1\)</p>
+                        <p class="pl-4">\(= 4(4jk + j + k) + 1\)</p>
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L1)</span>which is again monadic.</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L2)</span>Similarly, the product of any number of monadic numbers is monadic.</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L3)</span>Now, assume the theorem is false, so there are only finitely many triadic primes, say \(p_1, p_2, ..., p_n\).</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L4)</span>Let \(M = 4p_2...p_n + 3\), where \(p_1 = 3\).</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L5)</span>\(p_2, p_3, ..., p_n\) do not divide \(M\) as they leave a remainder of 3, and 3 does not divide \(M\) as it does not divide \(4p_2...p_n\).</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L6)</span>We conclude that no triadic prime divides \(M\).</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L7)</span>Also, 2 does not divide \(M\) since \(M\) is odd.</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L8)</span>Thus all of \(M\)'s prime factors are monadic, hence \(M\) itself must be monadic.</p>
+                        
+                        <p><span class="text-xs font-mono text-slate-400 mr-2">(L9)</span>But \(M\) is clearly triadic, a contradiction. \(\square\)</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- CENTER: Chat Interaction -->
+        <main class="flex-1 flex flex-col bg-slate-50 relative z-0 overflow-hidden">
+            
+            <!-- Chat View -->
+            <div id="chat-view" class="flex-1 flex flex-col h-full">
+                <div id="chat-container" class="flex-1 overflow-y-auto p-6 space-y-6 scroll-smooth pb-24">
+                    <!-- System Welcome -->
+                    <div class="flex gap-4 slide-in">
+                        <div class="w-10 h-10 bg-indigo-600 rounded-full flex-shrink-0 flex items-center justify-center mt-1 shadow-md text-white">
+                            <i data-lucide="bot" class="w-6 h-6"></i>
+                        </div>
+                        <div class="bg-white p-5 rounded-2xl rounded-tl-none border border-slate-200 shadow-sm max-w-[85%] text-sm text-slate-700">
+                            <p class="mb-2 font-bold text-indigo-700">Welcome to the Active Scaffolding Tutor!</p>
+                            <p class="mb-3">I will help you understand Proof A using diverse interactive methods. Adjust the <b>Responsibility Slider</b> to change the difficulty.</p>
+                            <p class="text-xs text-slate-500">Please select a question below to start exploring.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Self-Explanation Questions Panel -->
+                <div class="p-4 bg-white border-t border-slate-200 z-20 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+                    <div class="max-w-4xl mx-auto">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-bold text-slate-500 uppercase flex items-center gap-2">
+                                <i data-lucide="messages-square" class="w-4 h-4"></i> Inquiry Topics
+                            </h3>
+                            <button onclick="goToQuizDirect()" class="text-[10px] text-indigo-600 font-bold hover:underline">Skip to Quiz</button>
+                        </div>
+                        <div id="questions-list" class="grid grid-cols-1 gap-2 max-h-36 overflow-y-auto pr-2">
+                            <!-- Questions injected via JS -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quiz Overlay -->
+            <div id="quiz-view" class="hidden absolute inset-0 bg-slate-50 z-50 flex flex-col animate-slideIn">
+                <div class="p-6 border-b border-slate-200 bg-white flex justify-between items-center shadow-sm">
+                    <div>
+                        <h2 class="text-xl font-bold text-indigo-900">Comprehension Test</h2>
+                        <p class="text-xs text-slate-500">You may refer to Proof A on the left.</p>
+                    </div>
+                    <div class="bg-indigo-50 px-3 py-1 rounded-full text-xs font-bold text-indigo-600 border border-indigo-100">10 Questions</div>
+                </div>
+                <div class="flex-1 overflow-y-auto p-8" id="quiz-content"></div>
+                <div class="p-4 border-t border-slate-200 bg-white flex justify-end">
+                    <button onclick="submitQuiz()" class="bg-indigo-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-indigo-700 shadow-md transition-all active:scale-95">Submit Answers</button>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- RIGHT: Dock -->
+        <aside class="w-80 bg-slate-50 border-l border-slate-200 flex flex-col z-10 transition-all duration-300 shadow-xl" id="study-dock">
+            <div class="h-16 border-b border-slate-200 bg-white flex items-center justify-between px-5 shadow-sm">
+                <h3 class="font-bold text-slate-700 text-sm flex items-center gap-2">
+                    <i data-lucide="layout" class="w-4 h-4 text-indigo-500"></i>
+                    Concept Dock
+                </h3>
+                <span class="text-[10px] bg-slate-100 text-slate-500 px-2 py-1 rounded-full">Drop Zone</span>
+            </div>
+            <div id="dock-content" class="flex-1 p-4 space-y-3 overflow-y-auto">
+                <div id="dock-placeholder" class="border-2 border-dashed border-slate-300 rounded-xl h-40 flex flex-col items-center justify-center text-slate-400 text-xs text-center p-6">
+                    <i data-lucide="sticky-note" class="w-8 h-8 mb-3 opacity-30"></i>
+                    Drag "Explaining" cards here to unblock content and save them for review.
+                </div>
+            </div>
+        </aside>
+
+        <!-- Prediction Popover -->
+        <div id="prediction-popover" class="hidden fixed bg-white rounded-xl shadow-2xl border border-slate-200 p-4 w-72 z-[60] animate-popIn">
+            <h4 class="text-xs font-bold text-indigo-600 uppercase mb-3 flex items-center gap-2">
+                <i data-lucide="lock" class="w-3 h-3"></i> Unlock Scratch Card
+            </h4>
+            <p class="text-xs text-slate-600 mb-2">Predict the hidden word to enable scratching:</p>
+            <input type="text" id="pred-input" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-indigo-500" autocomplete="off">
+            <div class="flex justify-end gap-2">
+                <button onclick="closePopover()" class="text-xs text-slate-500 hover:text-slate-700 px-2">Cancel</button>
+                <button id="pred-submit" class="text-xs bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-medium shadow-sm transition">Unlock</button>
+            </div>
+        </div>
+
+        <!-- Global Sticker Container -->
+        <div id="sticker-container" class="absolute inset-0 pointer-events-none z-50 overflow-hidden"></div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. DATA & CONTENT (Enhanced Metadata)
+        // ==========================================
+        const QUESTIONS = [
+            {
+                id: 1, type: "hinting", text: "What does 'monadic' mean in this proof?",
+                response: "A <span class='scaffold-scratch' data-word='monadic'>monadic</span> number is one that can be written in the form <span class='scaffold-scratch' data-word='4k+1'>4k+1</span>. The proof uses the fact that products of such numbers remain <span class='scaffold-scratch' data-word='monadic'>monadic</span>."
+            },
+            {
+                id: 2, type: "hinting", text: "Why do p₂, ..., pₙ not divide M?",
+                response: "Look at the form of M: M = <span class='scaffold-scratch' data-word='4p₂...pₙ + 3'>4p₂...pₙ + 3</span>. If you divide M by any pᵢ, you get a remainder of <span class='scaffold-scratch' data-word='3'>3</span>. Thus pᵢ cannot divide M."
+            },
+            {
+                id: 3, type: "explaining", text: "What is a 'Contradiction' in this context?",
+                response: "We reached a <span class='term-trigger'>contradiction</span> because M cannot be both monadic and triadic.",
+                meta: { term: "Contradiction", icon: "alert-triangle", def: "a mathematical technique where you prove a statement is true by first assuming its opposite is true, then logically showing that this assumption leads to an impossible or absurd result (a contradiction), thus proving the original statement must be true" }
+            },
+            {
+                id: 4, type: "explaining", text: "Why does the proof state 2 does not divide M?",
+                response: "Since M is constructed as <span class='term-trigger'>4(...) + 3</span>, it must be an odd number.",
+                meta: { term: "Parity Argument", icon: "scale", def: "4 times any integer is Even. Adding 3 (which is Odd) makes the sum Odd. Since 2 only divides Even numbers, 2 cannot divide M." }
+            },
+            {
+                id: 5, type: "instructing", text: "What is the logical sequence of the proof?",
+                response: "Please arrange the logical steps of the proof in the correct order:",
+                meta: { steps: [
+                    "Assume finitely many triadic primes exist.",
+                    "Construct M = 4p₂...pₙ + 3.",
+                    "Show no triadic prime divides M.",
+                    "Show 2 does not divide M.",
+                    "Conclude M is monadic.",
+                    "Contradiction: M is clearly triadic."
+                ]}
+            },
+            {
+                id: 6, type: "instructing", text: "How do we prove product of monadic is monadic?",
+                response: "Order the algebraic expansion steps:",
+                meta: { steps: [
+                    "Consider (4j+1)(4k+1)",
+                    "Expand to 16jk + 4j + 4k + 1",
+                    "Factor out 4: 4(4jk + j + k) + 1",
+                    "Result is form 4m + 1 (Monadic)"
+                ]}
+            },
+            {
+                id: 7, type: "modeling", text: "Show me an example of a triadic number.",
+                response: "Here is a worked example generating a triadic number:",
+                meta: { title: "Generating a Triadic Number", steps: [
+                    { text: "Definition: Triadic numbers have form 4k + 3." },
+                    { text: "Choose an integer k = 2." },
+                    { text: "Calculate 4(2) + ", gap: "3", options: ["1", "3"] },
+                    { text: "Result: 8 + 3 = ", gap: "11", options: ["10", "11"] },
+                    { text: "11 is triadic." }
+                ]}
+            },
+            {
+                id: 8, type: "modeling", text: "Show me an example of a monadic number.",
+                response: "Here is an example of a monadic number:",
+                meta: { title: "Generating a Monadic Number", steps: [
+                    { text: "Definition: Monadic numbers have form 4k + 1." },
+                    { text: "Choose an integer k = 3." },
+                    { text: "Calculate 4(3) + ", gap: "1", options: ["1", "3"] },
+                    { text: "Result: 12 + 1 = ", gap: "13", options: ["12", "13"] },
+                    { text: "13 is monadic." }
+                ]}
+            }
+        ];
+
+        const QUIZ_DATA = [
+            { q: "What is the first possible value for M?", opts: ["87", "135", "311"], a: 2 },
+            { q: "Why does 2 not divide M?", opts: ["2 is prime", "2 is triadic", "M is odd"], a: 2 },
+            { q: "Definition of Prime?", opts: ["Divisible by 1 & self (>0)", "Divisible by 1 & self (>1)", "Odd number"], a: 1 },
+            { q: "Relation L2 & L8?", opts: ["Independent", "L8 depends on L2", "L2 depends on L8"], a: 1 },
+            { q: "Appropriate M for 6k+5?", opts: ["4p...+5", "6p...+5 (p1=6)", "6p...+5 (p1=5)"], a: 2 },
+            { q: "Proof type?", opts: ["Contradiction", "Contraposition", "Induction"], a: 0 },
+            { q: "Product of triadic is triadic?", opts: ["No", "Yes", "Maybe"], a: 0 },
+            { q: "Why sub-proof included?", opts: ["Line 4 needs it", "Assume triadic product", "Used in L8 for contradiction"], a: 2 }
+        ];
+
+        // ==========================================
+        // 2. LOGIC & STATE
+        // ==========================================
+        let state = {
+            responsibility: 30, // 0-100
+            usedQuestions: new Set(),
+            answers: []
+        };
+
+        const chatContainer = document.getElementById('chat-container');
+        const questionList = document.getElementById('questions-list');
+        const slider = document.getElementById('responsibility-slider');
+
+        // Initial Render
+        QUESTIONS.forEach((q, idx) => {
+            const btn = document.createElement('button');
+            btn.className = "question-btn w-full text-left bg-white border border-slate-200 hover:border-indigo-400 p-3 rounded-lg text-sm text-slate-700 font-medium mb-2 flex items-center gap-3";
+            btn.innerHTML = `<span class="bg-slate-100 text-slate-500 text-xs py-0.5 px-2 rounded font-mono">${idx+1}</span> ${q.text}`;
+            btn.id = `qbtn-${q.id}`;
+            btn.onclick = () => handleQuestion(q);
+            questionList.appendChild(btn);
+        });
+
+        slider.oninput = (e) => state.responsibility = parseInt(e.target.value);
+        function getLevel() {
+            if(state.responsibility <= 40) return 'low';
+            return 'high';
+        }
+
+        function handleQuestion(q) {
+            if(state.usedQuestions.has(q.id)) return;
+            state.usedQuestions.add(q.id);
+            document.getElementById(`qbtn-${q.id}`).disabled = true;
+            document.getElementById(`qbtn-${q.id}`).classList.add('opacity-50');
+
+            addMessage('user', q.text);
+            const loadId = addLoading();
+
+            setTimeout(() => {
+                removeLoading(loadId);
+                renderResponse(q);
+                updateProgress();
+            }, 600);
+        }
+
+        function renderResponse(q) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = "flex gap-4 slide-in mb-8 relative group"; // Group for blocked content
+            
+            const iconDiv = document.createElement('div');
+            iconDiv.className = "w-10 h-10 bg-indigo-600 rounded-full flex-shrink-0 flex items-center justify-center mt-1 text-white shadow-md";
+            iconDiv.innerHTML = `<i data-lucide="bot" class="w-6 h-6"></i>`;
+            
+            const contentDiv = document.createElement('div');
+            contentDiv.className = "bg-white p-5 rounded-2xl rounded-tl-none border border-slate-200 shadow-sm max-w-[85%] text-sm text-slate-700 leading-relaxed transition-all duration-500";
+            
+            // Add scaffolding type badge
+            const scaffoldTypeNames = {
+                'hinting': 'Hinting',
+                'explaining': 'Explaining',
+                'instructing': 'Instructing',
+                'modeling': 'Modeling'
+            };
+            const badge = document.createElement('div');
+            badge.className = "inline-block mb-3 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-sm";
+            const badgeColors = {
+                'hinting': 'bg-blue-100 text-blue-700 border border-blue-200',
+                'explaining': 'bg-purple-100 text-purple-700 border border-purple-200',
+                'instructing': 'bg-green-100 text-green-700 border border-green-200',
+                'modeling': 'bg-amber-100 text-amber-700 border border-amber-200'
+            };
+            badge.className += ' ' + (badgeColors[q.type] || 'bg-slate-100 text-slate-700 border border-slate-200');
+            badge.textContent = scaffoldTypeNames[q.type] || q.type;
+            contentDiv.appendChild(badge);
+            
+            const textP = document.createElement('p');
+            textP.innerHTML = q.response;
+            contentDiv.appendChild(textP);
+
+            msgDiv.appendChild(iconDiv);
+            msgDiv.appendChild(contentDiv);
+            chatContainer.appendChild(msgDiv);
+
+            // Dispatch Scaffolding Logic
+            if(q.type === 'hinting') initScratchCards(contentDiv, q);
+            else if(q.type === 'explaining') initSticker(contentDiv, q.meta, msgDiv);
+            else if(q.type === 'instructing') initParsons(contentDiv, q.meta);
+            else if(q.type === 'modeling') initModeling(contentDiv, q.meta);
+
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            lucide.createIcons();
+            if(window.MathJax) MathJax.typesetPromise();
+        }
+
+        // ==========================================
+        // 3. INTERACTION IMPLEMENTATIONS
+        // ==========================================
+
+        // --- A. REALISTIC SCRATCH CARD (HINTING) ---
+        class ScratchCard {
+            constructor(element, word, isLocked) {
+                this.container = element;
+                this.word = word;
+                this.isLocked = isLocked;
+                this.isRevealed = false;
+                
+                this.render();
+                if(!isLocked) this.initEvents();
+            }
+
+            render() {
+                // Text span (hidden underneath)
+                const textSpan = document.createElement('span');
+                textSpan.className = 'scratch-text';
+                textSpan.textContent = this.word;
+                this.container.appendChild(textSpan);
+
+                // Canvas overlay
+                this.canvas = document.createElement('canvas');
+                this.canvas.className = 'scratch-canvas';
+                if(this.isLocked) this.canvas.classList.add('locked');
+                this.container.appendChild(this.canvas);
+
+                // Lock icon
+                if(this.isLocked) {
+                    this.lockIcon = document.createElement('div');
+                    this.lockIcon.className = 'scratch-lock';
+                    this.lockIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+                    this.container.appendChild(this.lockIcon);
+                    
+                    // Click to unlock handler
+                    this.container.onclick = (e) => {
+                        if(this.isLocked && !this.isRevealed) {
+                            openPredictionPopover(this, this.word);
+                        }
+                    };
+                }
+
+                // Sizing needs to happen after append for correct measurements
+                requestAnimationFrame(() => {
+                    const rect = textSpan.getBoundingClientRect();
+                    // Minimal padding for soft edge fade, keeping it compact
+                    const padding = 3;
+                    this.canvas.width = rect.width + padding * 2;
+                    this.canvas.height = rect.height + padding * 2;
+                    this.canvas.style.width = (rect.width + padding * 2) + 'px';
+                    this.canvas.style.height = (rect.height + padding * 2) + 'px';
+                    this.ctx = this.canvas.getContext('2d');
+                    this.fillCanvas();
+                });
+            }
+
+            fillCanvas() {
+                const centerX = this.canvas.width / 2;
+                const centerY = this.canvas.height / 2;
+                const maxDist = Math.max(this.canvas.width, this.canvas.height) / 2;
+                
+                // Denser base color to completely hide text - darker and more opaque
+                const baseGradient = this.ctx.createLinearGradient(0, 0, this.canvas.width, this.canvas.height);
+                baseGradient.addColorStop(0, '#9ca3af'); // gray-400 (darker)
+                baseGradient.addColorStop(0.3, '#d1d5db'); // gray-300
+                baseGradient.addColorStop(0.5, '#e5e7eb'); // gray-200 (lighter center)
+                baseGradient.addColorStop(0.7, '#d1d5db'); // gray-300
+                baseGradient.addColorStop(1, '#9ca3af'); // gray-400 (darker)
+                this.ctx.fillStyle = baseGradient;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // Denser texture to increase opacity and hide text completely
+                this.ctx.fillStyle = 'rgba(107, 114, 128, 0.4)'; // gray-500, more opaque
+                const noiseSize = 1.5;
+                for(let x = 0; x < this.canvas.width; x += noiseSize) {
+                    for(let y = 0; y < this.canvas.height; y += noiseSize) {
+                        if(Math.random() > 0.4) { // More dense (was 0.6)
+                            this.ctx.fillRect(x, y, noiseSize, noiseSize);
+                        }
+                    }
+                }
+                
+                // Additional layer of darker texture for complete coverage
+                this.ctx.fillStyle = 'rgba(75, 85, 99, 0.3)'; // gray-600
+                for(let x = 0; x < this.canvas.width; x += noiseSize * 2) {
+                    for(let y = 0; y < this.canvas.height; y += noiseSize * 2) {
+                        if(Math.random() > 0.5) {
+                            this.ctx.fillRect(x, y, noiseSize, noiseSize);
+                        }
+                    }
+                }
+                
+                // Gentle shine from top-left - but less bright to maintain opacity
+                const shineGradient = this.ctx.createLinearGradient(0, 0, this.canvas.width * 0.5, this.canvas.height * 0.5);
+                shineGradient.addColorStop(0, 'rgba(255, 255, 255, 0.3)'); // Reduced from 0.4
+                shineGradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)'); // Reduced from 0.15
+                shineGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                this.ctx.fillStyle = shineGradient;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // Ultra-soft edge fade - start fading very early for seamless blend
+                // Use a much larger radius and start fading immediately
+                const fadeRadius = Math.max(this.canvas.width, this.canvas.height) * 1.2; // Larger radius
+                const maskGradient = this.ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, fadeRadius);
+                // Start fading immediately from center - ultra smooth transition
+                maskGradient.addColorStop(0, 'rgba(0, 0, 0, 1)');
+                maskGradient.addColorStop(0.15, 'rgba(0, 0, 0, 0.95)');
+                maskGradient.addColorStop(0.3, 'rgba(0, 0, 0, 0.8)');
+                maskGradient.addColorStop(0.45, 'rgba(0, 0, 0, 0.5)');
+                maskGradient.addColorStop(0.6, 'rgba(0, 0, 0, 0.25)');
+                maskGradient.addColorStop(0.7, 'rgba(0, 0, 0, 0.12)');
+                maskGradient.addColorStop(0.8, 'rgba(0, 0, 0, 0.06)');
+                maskGradient.addColorStop(0.85, 'rgba(0, 0, 0, 0.03)');
+                maskGradient.addColorStop(0.9, 'rgba(0, 0, 0, 0.015)');
+                maskGradient.addColorStop(0.95, 'rgba(0, 0, 0, 0.005)');
+                maskGradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                
+                this.ctx.globalCompositeOperation = 'destination-in';
+                this.ctx.fillStyle = maskGradient;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                this.ctx.globalCompositeOperation = 'source-over';
+            }
+
+            unlock() {
+                this.isLocked = false;
+                this.canvas.classList.remove('locked');
+                if(this.lockIcon) this.lockIcon.remove();
+                this.initEvents();
+                // Visual feedback
+                this.container.classList.add('animate-bounce');
+                setTimeout(() => this.container.classList.remove('animate-bounce'), 500);
+            }
+
+            initEvents() {
+                let isDrawing = false;
+                const getPos = (e) => {
+                    const rect = this.canvas.getBoundingClientRect();
+                    return {
+                        x: (e.clientX || e.touches[0].clientX) - rect.left,
+                        y: (e.clientY || e.touches[0].clientY) - rect.top
+                    };
+                };
+
+                const scratch = (e) => {
+                    if(!isDrawing) return;
+                    e.preventDefault();
+                    const pos = getPos(e);
+                    this.ctx.globalCompositeOperation = 'destination-out';
+                    this.ctx.beginPath();
+                    this.ctx.arc(pos.x, pos.y, 8, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.checkReveal();
+                };
+
+                this.canvas.addEventListener('mousedown', (e) => { isDrawing = true; scratch(e); });
+                this.canvas.addEventListener('touchstart', (e) => { isDrawing = true; scratch(e); });
+                window.addEventListener('mouseup', () => isDrawing = false);
+                window.addEventListener('touchend', () => isDrawing = false);
+                this.canvas.addEventListener('mousemove', scratch);
+                this.canvas.addEventListener('touchmove', scratch);
+            }
+
+            checkReveal() {
+                if(this.isRevealed) return;
+                // Simple check: clear if user scratched a bit
+                const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+                let transparent = 0;
+                for(let i=3; i<imageData.data.length; i+=4) {
+                    if(imageData.data[i] === 0) transparent++;
+                }
+                if(transparent / (this.canvas.width * this.canvas.height) > 0.4) {
+                    this.canvas.style.opacity = '0';
+                    this.isRevealed = true;
+                    setTimeout(() => this.canvas.remove(), 500);
+                }
+            }
+        }
+
+        function initScratchCards(container, q) {
+            // Find placeholder spans and replace with ScratchCard
+            const scratches = container.querySelectorAll('.scaffold-scratch');
+            scratches.forEach(el => {
+                const word = el.dataset.word;
+                const wrapper = document.createElement('div');
+                wrapper.className = 'scratch-wrapper';
+                el.replaceWith(wrapper);
+                
+                // Low -> Unlocked, High -> Locked
+                new ScratchCard(wrapper, word, getLevel() === 'high');
+            });
+        }
+
+        // --- B. EXPLAINING (STICKER) ---
+        function initSticker(container, meta, msgDiv) {
+            const btn = document.createElement('button');
+            btn.className = "mt-3 text-xs bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-full font-bold border border-indigo-100 hover:bg-indigo-100 flex items-center gap-2 transition";
+            btn.innerHTML = `<i data-lucide="sticky-note" class="w-3 h-3"></i> View ${meta.term}`;
+            
+            if(getLevel() === 'low') {
+                // Force block
+                container.classList.add('content-blurred');
+                setTimeout(() => spawnSticker(meta, msgDiv, container), 200);
+            } else {
+                btn.onclick = () => spawnSticker(meta, msgDiv, null);
+                container.appendChild(btn);
+            }
+        }
+
+        function spawnSticker(meta, targetRef, blockTarget) {
+            const s = document.createElement('div');
+            s.className = "floating-sticker pointer-events-auto";
+            const rect = targetRef.getBoundingClientRect();
+            s.style.top = (rect.top + 20) + 'px';
+            s.style.left = (rect.left + 40) + 'px';
+            
+            s.innerHTML = `
+                <div class="sticker-header"><i data-lucide="${meta.icon}" class="w-4 h-4"></i> ${meta.term}</div>
+                <div class="sticker-body">${meta.def}</div>
+                <div class="sticker-footer">📌 Drag to Dock to Save</div>
+            `;
+            
+            s.draggable = true;
+            s.ondragstart = (e) => {
+                e.dataTransfer.setData('text/plain', JSON.stringify(meta));
+                s.style.opacity = '0.5';
+                document.getElementById('study-dock').classList.add('bg-indigo-50');
+            };
+            s.ondragend = () => {
+                s.style.opacity = '1';
+                document.getElementById('study-dock').classList.remove('bg-indigo-50');
+            };
+            
+            // Link blocker
+            if(blockTarget) {
+                s.dataset.blockId = "block-" + Date.now();
+                blockTarget.dataset.blockedBy = s.dataset.blockId;
+            }
+
+            document.getElementById('sticker-container').appendChild(s);
+            lucide.createIcons();
+        }
+
+        // --- C. INSTRUCTING (PARSONS) ---
+        function initParsons(container, meta) {
+            const wrapper = document.createElement('div');
+            wrapper.className = "parsons-container";
+            wrapper.innerHTML = `<div class="text-xs font-bold text-slate-500 mb-2 uppercase">Order the Logic:</div>`;
+            const list = document.createElement('div');
+            
+            let steps = meta.steps.map((t, i) => ({t, idx: i})).sort(() => Math.random() - 0.5);
+            
+            steps.forEach(s => {
+                const item = document.createElement('div');
+                item.className = 'parsons-item';
+                item.dataset.correctIdx = s.idx;
+                
+                // Low Resp: Show Badge hint
+                const badge = getLevel() === 'low' ? `<span class="step-badge">Step ${s.idx + 1}</span>` : '';
+                item.innerHTML = `<span class="flex items-center gap-2"><i data-lucide="grip-vertical" class="w-4 h-4 text-slate-300"></i> ${s.t}</span> ${badge}`;
+                list.appendChild(item);
+            });
+            
+            wrapper.appendChild(list);
+            
+            const btn = document.createElement('button');
+            btn.className = "mt-2 w-full bg-white border border-indigo-200 text-indigo-600 text-xs font-bold py-2 rounded hover:bg-indigo-50";
+            btn.textContent = "Check Order";
+            btn.onclick = () => {
+                let correct = true;
+                Array.from(list.children).forEach((el, i) => {
+                    if(parseInt(el.dataset.correctIdx) === i) {
+                        el.classList.add('correct'); el.classList.remove('wrong');
+                    } else {
+                        el.classList.add('wrong'); el.classList.remove('correct');
+                        correct = false;
+                    }
+                });
+                if(correct) {
+                    btn.className = "mt-2 w-full bg-green-500 text-white text-xs font-bold py-2 rounded";
+                    btn.textContent = "Correct Sequence!";
+                } else {
+                    btn.classList.add('shake');
+                    setTimeout(() => btn.classList.remove('shake'), 500);
+                }
+            };
+            
+            wrapper.appendChild(btn);
+            container.appendChild(wrapper);
+            new Sortable(list, { animation: 150 });
+        }
+
+        // --- D. MODELING (ACTIVE COMPLETION) ---
+        function initModeling(container, meta) {
+            const box = document.createElement('div');
+            box.className = "modeling-box";
+            
+            const hintText = getLevel() === 'low' ? "(Click to Expand Example)" : "(Click to Start Completion)";
+            const header = document.createElement('div');
+            header.className = "modeling-header";
+            header.innerHTML = `<span><i data-lucide="lightbulb" class="inline w-3 h-3 mr-1"></i> ${meta.title} <span class="text-[10px] font-normal text-slate-500 ml-1">${hintText}</span></span> <i data-lucide="chevron-down" class="w-4 h-4 transition-transform" id="icon-${Date.now()}"></i>`;
+            
+            const body = document.createElement('div');
+            body.className = "modeling-content";
+            
+            if(getLevel() === 'low') {
+                // Static List
+                meta.steps.forEach(s => {
+                    const row = document.createElement('div');
+                    row.className = "faded-step active"; // Reuse active style
+                    row.textContent = s.text + (s.gap ? s.gap : "");
+                    body.appendChild(row);
+                });
+            } else {
+                // Interactive
+                let stepIdx = 0;
+                const renderNext = () => {
+                    if(stepIdx >= meta.steps.length) return;
+                    const s = meta.steps[stepIdx];
+                    const row = document.createElement('div');
+                    row.className = "faded-step active";
+                    
+                    if(s.gap) {
+                        row.innerHTML = `${s.text} <span class="faded-blank">[ ? ]</span>`;
+                        const blank = row.querySelector('.faded-blank');
+                        const choices = document.createElement('div');
+                        choices.className = "choice-container";
+                        
+                        [...s.options].sort(()=>Math.random()-0.5).forEach(opt => {
+                            const b = document.createElement('button');
+                            b.className = "choice-btn";
+                            b.textContent = opt;
+                            b.onclick = () => {
+                                if(opt === s.gap) {
+                                    blank.textContent = opt;
+                                    blank.className = "faded-blank filled";
+                                    choices.remove();
+                                    row.classList.add('completed');
+                                    stepIdx++; renderNext();
+                                } else {
+                                    b.classList.add('bg-red-100', 'border-red-400');
+                                    setTimeout(()=>b.classList.remove('bg-red-100', 'border-red-400'), 500);
+                                }
+                            };
+                            choices.appendChild(b);
+                        });
+                        body.appendChild(row);
+                        body.appendChild(choices);
+                    } else {
+                        row.textContent = s.text;
+                        row.classList.add('completed');
+                        body.appendChild(row);
+                        stepIdx++; renderNext();
+                    }
+                };
+                renderNext();
+            }
+            
+            header.onclick = () => {
+                if(body.classList.contains('expanded')) {
+                    body.classList.remove('expanded');
+                    header.lastElementChild.style.transform = 'rotate(0deg)';
+                } else {
+                    body.classList.add('expanded');
+                    header.lastElementChild.style.transform = 'rotate(180deg)';
+                }
+            };
+            
+            box.appendChild(header);
+            box.appendChild(body);
+            container.appendChild(box);
+        }
+
+        // ==========================================
+        // 4. PREDICTION POPOVER (HINTING HIGH RESP)
+        // ==========================================
+        let currentScratchCard = null;
+        const popover = document.getElementById('prediction-popover');
+        
+        function openPredictionPopover(card, answer) {
+            currentScratchCard = card;
+            popover.classList.remove('hidden');
+            // Position near the card
+            const rect = card.container.getBoundingClientRect();
+            popover.style.top = (rect.bottom + 10) + 'px';
+            popover.style.left = Math.max(20, rect.left - 100) + 'px';
+            document.getElementById('pred-input').value = '';
+            document.getElementById('pred-input').focus();
+            
+            // Store answer on popover for check
+            popover.dataset.answer = answer;
+        }
+        
+        function closePopover() { popover.classList.add('hidden'); }
+        
+        document.getElementById('pred-submit').onclick = () => {
+            const val = document.getElementById('pred-input').value.toLowerCase();
+            const ans = popover.dataset.answer.toLowerCase();
+            if(ans.includes(val) && val.length > 2) {
+                currentScratchCard.unlock();
+                closePopover();
+            } else {
+                document.getElementById('pred-input').classList.add('shake');
+                setTimeout(()=>document.getElementById('pred-input').classList.remove('shake'), 500);
+            }
+        };
+
+        // ==========================================
+        // 5. UTILITIES (DOCK, QUIZ, ETC)
+        // ==========================================
+        function addMessage(role, text) {
+            const d = document.createElement('div');
+            d.className = "flex gap-4 slide-in mb-6 flex-row-reverse";
+            d.innerHTML = `
+                <div class="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center text-white"><i data-lucide="user" class="w-6 h-6"></i></div>
+                <div class="bg-slate-800 text-white p-4 rounded-2xl rounded-tr-none text-sm max-w-[80%]">${text}</div>
+            `;
+            chatContainer.appendChild(d);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function addLoading() {
+            const id = "load-"+Date.now();
+            const d = document.createElement('div');
+            d.id = id;
+            d.className = "flex gap-4 slide-in mb-6";
+            d.innerHTML = `<div class="w-10 h-10 bg-indigo-600 rounded-full flex items-center justify-center text-white"><i data-lucide="bot" class="w-6 h-6"></i></div><div class="bg-white p-4 rounded-2xl rounded-tl-none border border-slate-200 flex gap-2"><div class="w-2 h-2 bg-indigo-400 rounded-full animate-bounce"></div><div class="w-2 h-2 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:0.1s"></div><div class="w-2 h-2 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:0.2s"></div></div>`;
+            chatContainer.appendChild(d);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            return id;
+        }
+        function removeLoading(id) { document.getElementById(id)?.remove(); }
+        function updateProgress() {
+            const total = 12; // 8 questions + 4 extra slots
+            const current = state.usedQuestions.size;
+            document.getElementById('turn-display').textContent = `${current}/${total}`;
+            document.getElementById('progress-bar').style.width = `${(current/total)*100}%`;
+        }
+
+        // Dock Logic
+        const dock = document.getElementById('study-dock');
+        dock.ondragover = e => e.preventDefault();
+        dock.ondrop = e => {
+            e.preventDefault();
+            try {
+                const data = JSON.parse(e.dataTransfer.getData('text/plain'));
+                document.getElementById('dock-placeholder').style.display = 'none';
+                const c = document.createElement('div');
+                c.className = "bg-white p-3 rounded-lg border border-slate-200 shadow-sm text-sm mb-2 relative animate-popIn";
+                c.innerHTML = `<div class="font-bold text-indigo-700 mb-1">${data.term}</div><div class="text-xs text-slate-500 line-clamp-3">${data.def}</div>`;
+                document.getElementById('dock-content').prepend(c);
+                
+                // Clear stickers and unblock content
+                document.getElementById('sticker-container').innerHTML = '';
+                document.querySelectorAll('.content-blurred').forEach(el => el.classList.remove('content-blurred'));
+                
+            } catch(err) {}
+        };
+
+        function submitQuiz() {
+            let score = 0;
+            QUIZ_DATA.forEach((q, i) => {
+                const sel = document.querySelector(`input[name="q${i}"]:checked`);
+                if(sel && parseInt(sel.value) === q.a) score++;
+            });
+            document.getElementById('quiz-content').innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-center">
+                    <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center text-green-600 mb-4"><i data-lucide="trophy" class="w-10 h-10"></i></div>
+                    <h2 class="text-3xl font-bold text-slate-800 mb-2">Quiz Complete!</h2>
+                    <p class="text-xl text-slate-600">You scored <span class="font-bold text-indigo-600">${score}/${QUIZ_DATA.length}</span></p>
+                    <button onclick="location.reload()" class="mt-8 text-indigo-600 font-bold hover:underline">Restart Session</button>
+                </div>
+            `;
+        }
+
+        function showQuiz() {
+            const c = document.getElementById('quiz-content');
+            c.innerHTML = '';
+            QUIZ_DATA.forEach((q, i) => {
+                const d = document.createElement('div');
+                d.className = "mb-6 bg-white p-4 rounded-lg border border-slate-200";
+                d.innerHTML = `<p class="font-bold text-slate-800 mb-3 text-sm">${i+1}. ${q.q}</p><div class="space-y-2">${q.opts.map((o, oid) => `<label class="flex items-center gap-3 p-2 rounded hover:bg-slate-50 cursor-pointer"><input type="radio" name="q${i}" value="${oid}" class="accent-indigo-600"><span class="text-sm text-slate-600">${o}</span></label>`).join('')}</div>`;
+                c.appendChild(d);
+            });
+            document.getElementById('quiz-view').classList.remove('hidden');
+            document.getElementById('chat-view').classList.add('hidden');
+        }
+        function goToQuizDirect() { showQuiz(); }
+
+        lucide.createIcons();
+    </script>
+</body>
+</html>
