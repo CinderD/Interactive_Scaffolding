@@ -1,16 +1,10 @@
 """
-Flask API server for Azure OpenAI integration
+Flask API server for OpenAI integration
 Handles chat requests and returns structured scaffolding responses
 """
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from azure.identity import (
-    AzureCliCredential,
-    ChainedTokenCredential,
-    ManagedIdentityCredential,
-    get_bearer_token_provider,
-)
-from openai import AzureOpenAI
+from openai import OpenAI
 import json
 import os
 from datetime import datetime, timezone
@@ -103,52 +97,21 @@ def _add_cors_headers(resp):
     resp.headers.setdefault("Access-Control-Allow-Headers", "Content-Type,Authorization")
     return resp
 
-# Azure OpenAI Configuration
+# OpenAI Configuration
 # Load from environment variables for security
-AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT", "")
-AZURE_OPENAI_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
-AZURE_OPENAI_API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 
-# Initialize Azure OpenAI client
-def get_azure_client():
-    """Initialize Azure OpenAI client with authentication"""
+# Initialize OpenAI client
+def get_openai_client():
+    """Initialize OpenAI client with API key"""
     try:
-        if not AZURE_OPENAI_ENDPOINT:
-            raise ValueError("AZURE_OPENAI_ENDPOINT environment variable is required")
+        if not OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY environment variable is required")
 
-        auth_mode = os.getenv("AZURE_OPENAI_AUTH_MODE", "auto").strip().lower()
-        api_key = (os.getenv("AZURE_OPENAI_API_KEY") or "").strip()
-
-        # Match common working patterns:
-        # - If an API key is provided, prefer it (unless auth_mode forces AAD)
-        # - Otherwise use AAD via Azure CLI / Managed Identity
-        if api_key and auth_mode in ("auto", "api_key", "key"):
-            return AzureOpenAI(
-                api_key=api_key,
-                api_version=AZURE_OPENAI_API_VERSION,
-                azure_endpoint=AZURE_OPENAI_ENDPOINT,
-            )
-
-        if auth_mode in ("auto", "azure_ad", "aad"):
-            credential = ChainedTokenCredential(
-                AzureCliCredential(),
-                ManagedIdentityCredential(),
-            )
-            token_provider = get_bearer_token_provider(
-                credential,
-                "https://cognitiveservices.azure.com/.default",
-            )
-            return AzureOpenAI(
-                azure_ad_token_provider=token_provider,
-                api_version=AZURE_OPENAI_API_VERSION,
-                azure_endpoint=AZURE_OPENAI_ENDPOINT,
-            )
-
-        raise ValueError(
-            "Invalid AZURE_OPENAI_AUTH_MODE. Use 'auto', 'api_key', or 'azure_ad'."
-        )
+        return OpenAI(api_key=OPENAI_API_KEY)
     except Exception as e:
-        print(f"Error initializing Azure client: {e}")
+        print(f"Error initializing OpenAI client: {e}")
         raise
 
 _SCAFFOLDING_BASE_PROMPT = """You are an intelligent tutoring system for mathematical proofs. Your role is to help students understand proofs through adaptive scaffolding.
@@ -331,8 +294,8 @@ def chat():
         if not user_question:
             return jsonify({'error': 'Question is required'}), 400
         
-        # Get Azure OpenAI client
-        client = get_azure_client()
+        # Get OpenAI client
+        client = get_openai_client()
         
         # Create messages for chat completion
         messages = [
@@ -340,13 +303,9 @@ def chat():
             {"role": "user", "content": create_chat_prompt(user_question)}
         ]
         
-        # Validate deployment name
-        if not AZURE_OPENAI_DEPLOYMENT:
-            return jsonify({'error': 'AZURE_OPENAI_DEPLOYMENT environment variable is required'}), 500
-        
-        # Call Azure OpenAI
+        # Call OpenAI API
         response = client.chat.completions.create(
-            model=AZURE_OPENAI_DEPLOYMENT,
+            model=OPENAI_MODEL,
             messages=messages,
             temperature=0.7,
             timeout=60,
