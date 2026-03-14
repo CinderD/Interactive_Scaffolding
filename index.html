@@ -28,7 +28,7 @@
                 <i data-lucide="book-open" class="w-5 h-5"></i>
             </div>
             <div>
-                <h1 class="font-bold text-slate-800 text-lg leading-tight">Proof Tutor</h1>
+                <h1 class="font-bold text-slate-800 text-lg leading-tight">Learning Tutor</h1>
                 <p class="text-[10px] text-slate-500 font-medium">Topic: Infinitely Many Triadic Primes</p>
             </div>
         </div>
@@ -98,7 +98,7 @@
     <!-- Main Content -->
     <div class="flex-1 flex overflow-hidden relative">
         
-        <!-- LEFT: Learning Material (Proof A) - Always Visible -->
+        <!-- LEFT: Learning Material (A) - Always Visible -->
         <aside class="w-1/3 bg-white border-r border-slate-200 flex flex-col z-10 overflow-hidden shadow-lg">
             <div class="p-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
                 <h2 class="font-bold text-slate-700 text-sm flex items-center gap-2">
@@ -106,31 +106,8 @@
                 </h2>
             </div>
             <div class="flex-1 overflow-y-auto p-6 space-y-6 text-sm leading-relaxed bg-white" id="material-content">
-                <div class="prose prose-sm max-w-none text-slate-700">
-                    <h3 class="font-bold text-lg text-slate-900 mb-2">Proof A</h3>
-                    <p class="mb-4"><strong>Theorem:</strong> There are infinitely many triadic primes.</p>
-                    
-                    <p class="mb-2"><span class="text-xs font-mono text-slate-400 mr-2">(L1)</span><strong>Proof:</strong> Consider a product of two monadic numbers: \((4j + 1)(4k + 1)\)</p>
-                    <p class="pl-4 mb-2">\(= 16jk + 4j + 4k + 1\)</p>
-                    <p class="pl-4 mb-4">\(= 4(4jk + j + k) + 1\)</p>
-                    <p class="mb-4">which is again monadic.</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L2)</span>Similarly, the product of any number of monadic numbers is monadic.</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L3)</span>Now, assume the theorem is false, so there are only finitely many triadic primes, say \(p_1, p_2, ..., p_n\).</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L4)</span>Let \(M = 4p_2...p_n + 3\), where \(p_1 = 3\).</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L5)</span>\(p_2, p_3, ..., p_n\) do not divide \(M\) as they leave a remainder of 3, and 3 does not divide \(M\) as it does not divide \(4p_2...p_n\).</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L6)</span>We conclude that no triadic prime divides \(M\).</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L7)</span>Also, 2 does not divide \(M\) since \(M\) is odd.</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L8)</span>Thus all of \(M\)'s prime factors are monadic, hence \(M\) itself must be monadic.</p>
-                    
-                    <p class="mb-4"><span class="text-xs font-mono text-slate-400 mr-2">(L9)</span>But \(M\) is clearly triadic, a contradiction. \(\square\)</p>
-                </div>
+                <!-- Filled by _renderMaterialForProof('A') on load -->
+                <p class="text-slate-500 text-xs">Loading…</p>
             </div>
         </aside>
 
@@ -213,8 +190,8 @@
                             <i data-lucide="bot" class="w-6 h-6"></i>
                         </div>
                         <div class="bg-white p-5 rounded-2xl rounded-tl-none border border-slate-200 shadow-sm max-w-[85%] text-sm text-slate-700">
-                            <p class="mb-2 font-bold text-indigo-700">Welcome to the Interactive Proof Tutor!</p>
-                            <p class="mb-3">Please read <b>Proof A</b> on the left carefully.</p>
+                            <p class="mb-2 font-bold text-indigo-700">Welcome to the Interactive Learning Tutor!</p>
+                            <p class="mb-3">Please read <b>A</b> on the left carefully.</p>
                             <p class="mb-3">To improve your understanding, please work through the self-explanation questions below. These questions are designed to help you:</p>
                             <ul class="list-disc pl-5 space-y-1 mb-4 text-xs text-slate-600 bg-slate-50 p-3 rounded">
                                 <li>Identify and elaborate the main ideas of the proof</li>
@@ -273,7 +250,7 @@
                 <div class="p-6 border-b border-slate-200 bg-indigo-50 flex justify-between items-center shadow-sm">
                     <div>
                         <h2 class="text-xl font-bold text-indigo-900">Comprehension Test</h2>
-                        <p class="text-sm text-indigo-600">Refer to Proof A on the left if needed.</p>
+                        <p class="text-sm text-indigo-600">Refer to A on the left if needed.</p>
                     </div>
                     <div id="quiz-count" class="bg-white px-3 py-1 rounded-full text-xs font-bold text-indigo-600 shadow-sm">Questions</div>
                 </div>
@@ -308,6 +285,7 @@
     <script src="js/api.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/interaction.js"></script>
+    <script src="js/code.js"></script>
     <script src="js/quiz.js"></script>
     <script src="js/reviewer.js"></script>
     <script src="js/utils.js"></script>

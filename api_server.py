@@ -5,10 +5,14 @@ Handles chat requests and returns structured scaffolding responses
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from openai import OpenAI
+import io
 import json
 import os
 from datetime import datetime, timezone
 import re
+import traceback
+
+import pandas as pd
 
 from dotenv import load_dotenv
 
@@ -403,6 +407,60 @@ def chat():
         return jsonify({'error': f'Invalid JSON response from LLM: {str(e)}'}), 500
     except Exception as e:
         return jsonify({'error': f'Server error: {str(e)}'}), 500
+
+@app.route('/api/code/execute', methods=['POST'])
+def execute_code():
+    """Execute student Python code against a preloaded animals dataset."""
+    try:
+        payload = request.json or {}
+        code = payload.get("code", "")
+        if not isinstance(code, str) or not code.strip():
+            return jsonify({"error": "Code is required.", "stdout": "", "resultRepr": None}), 400
+
+        animals_csv = os.path.join(APP_DIR, "data", "animals.csv")
+        try:
+            df = pd.read_csv(animals_csv)
+        except Exception as e:
+            return jsonify({"error": f"Failed to load animals dataset: {e}", "stdout": "", "resultRepr": None}), 500
+
+        stdout_buf = io.StringIO()
+        exec_globals: dict = {"__name__": "__student__", "df": df, "pd": pd}
+        exec_locals: dict = {}
+
+        try:
+            old_stdout = os.sys.stdout
+            os.sys.stdout = stdout_buf
+            try:
+                exec(code, exec_globals, exec_locals)
+            finally:
+                os.sys.stdout = old_stdout
+        except Exception:
+            tb = traceback.format_exc()
+            return jsonify(
+                {
+                    "error": tb,
+                    "stdout": stdout_buf.getvalue(),
+                    "resultRepr": None,
+                }
+            ), 200
+
+        result_value = exec_locals.get("result", None)
+        try:
+            result_repr = repr(result_value)
+        except Exception:
+            result_repr = "<unrepresentable result>"
+
+        return jsonify(
+            {
+                "error": None,
+                "stdout": stdout_buf.getvalue(),
+                "resultRepr": result_repr,
+            }
+        )
+    except Exception as e:
+        tb = traceback.format_exc()
+        return jsonify({"error": f"Server error during code execution: {e}", "stdout": "", "resultRepr": None, "traceback": tb}), 500
+
 
 @app.route('/health', methods=['GET'])
 def health():
