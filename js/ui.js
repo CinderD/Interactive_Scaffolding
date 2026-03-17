@@ -115,6 +115,9 @@ function renderBotResponse(llmResponse) {
 
     // Assign mask ids for scratch logging and correlate with the turn.
     const turnIndex = llmResponse?.__turnIndex ?? null;
+    if (turnIndex !== null) {
+        msgDiv.dataset.turnIndex = String(turnIndex);
+    }
     const blurEls = textDiv.querySelectorAll('.scaffold-blur');
     blurEls.forEach((el) => {
         if (!el.dataset.maskId) {
@@ -144,6 +147,24 @@ function renderBotResponse(llmResponse) {
     chatContainer.scrollTop = chatContainer.scrollHeight;
     safeCreateIcons();
     if (window.MathJax) MathJax.typesetPromise();
+
+    // Best-effort: register this bot message for attention logging (defined in utils.js)
+    try {
+        if (turnIndex !== null && typeof window.registerBotMessageForAttention === 'function') {
+            window.registerBotMessageForAttention(msgDiv, turnIndex);
+        }
+    } catch {
+        // ignore
+    }
+
+    // Timing proxy: first bot response in this phase
+    try {
+        if (typeof window.onBotResponseRendered === 'function' && turnIndex !== null) {
+            window.onBotResponseRendered(turnIndex);
+        }
+    } catch {
+        // ignore
+    }
 }
 
 /**

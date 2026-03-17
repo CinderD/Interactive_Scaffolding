@@ -10,11 +10,17 @@ import json
 import os
 from datetime import datetime, timezone
 import re
+import base64
 import traceback
 
 import pandas as pd
 
 from dotenv import load_dotenv
+
+try:
+    import fcntl  # POSIX file locking (macOS/Linux)
+except Exception:  # pragma: no cover
+    fcntl = None
 
 load_dotenv()
 
@@ -38,8 +44,27 @@ def _append_jsonl(path: str, payload: dict) -> None:
     payload = dict(payload)
     payload['_server_ts'] = datetime.now(timezone.utc).isoformat()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    line = json.dumps(payload, ensure_ascii=False) + "\n"
     with open(path, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        # Prevent interleaved writes when multiple requests log concurrently.
+        if fcntl is not None:
+            try:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            except Exception:
+                pass
+        try:
+            f.write(line)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
 
 
 def _read_jsonl(path: str, limit: int | None = None) -> list[dict]:
@@ -104,7 +129,17 @@ def _add_cors_headers(resp):
 # OpenAI Configuration
 # Load from environment variables for security
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")  # back-compat default
+OPENAI_MODEL_TEXT = os.getenv("OPENAI_MODEL_TEXT", OPENAI_MODEL)
+OPENAI_MODEL_VISION = os.getenv("OPENAI_MODEL_VISION", "gpt-4o")
+OPENAI_OCR_MODEL = os.getenv("OPENAI_OCR_MODEL", "gpt-4o-mini")
+OPENAI_SLIDES_INDEX_MODEL = os.getenv("OPENAI_SLIDES_INDEX_MODEL", "gpt-4o-mini")
+OPENAI_MAX_COMPLETION_TOKENS = int(os.getenv("OPENAI_MAX_COMPLETION_TOKENS", "1200") or 1200)
+try:
+    _TEMP_RAW = os.getenv("OPENAI_TEMPERATURE", "")
+    OPENAI_TEMPERATURE = float(_TEMP_RAW) if _TEMP_RAW.strip() else None
+except Exception:
+    OPENAI_TEMPERATURE = None
 
 # Initialize OpenAI client
 def get_openai_client():
@@ -117,6 +152,75 @@ def get_openai_client():
     except Exception as e:
         print(f"Error initializing OpenAI client: {e}")
         raise
+
+
+def _maybe_set_temperature(create_kwargs: dict, *, model: str, temperature: float | None) -> None:
+    """Match the calling convention used in semantic_filter_coding_english_gpt4o_raw.py."""
+    if temperature is None:
+        return
+    # Some models/deployments (e.g., gpt-5.1-chat) may not support temperature=0.0; use default instead.
+    if temperature == 0.0 and "gpt-5" in (model or "").lower():
+        return
+    create_kwargs["temperature"] = temperature
+
+
+def _chat_json(
+    *,
+    client: OpenAI,
+    model: str,
+    messages: list[dict],
+    max_completion_tokens: int,
+    timeout: int,
+    temperature: float | None,
+) -> dict:
+    """
+    Robust JSON chat call:
+    - Prefer response_format=json_object
+    - If unsupported, retry without response_format and attempt JSON parse.
+    """
+    create_kwargs: dict = {
+        "model": model,
+        "messages": messages,
+        "max_completion_tokens": max_completion_tokens,
+        "timeout": timeout,
+        "response_format": {"type": "json_object"},
+    }
+    _maybe_set_temperature(create_kwargs, model=model, temperature=temperature)
+    try:
+        resp = client.chat.completions.create(**create_kwargs)
+        content = (resp.choices[0].message.content or "").strip()
+        return json.loads(content) if content else {}
+    except Exception as e:
+        lower = str(e).lower()
+        if "response_format" in lower or "unsupported" in lower:
+            # Some deployments may not support json_object response_format.
+            create_kwargs.pop("response_format", None)
+            resp = client.chat.completions.create(**create_kwargs)
+            content = (resp.choices[0].message.content or "").strip()
+            m = re.search(r"\{.*\}", content, re.DOTALL)
+            if m:
+                content = m.group(0)
+            return json.loads(content) if content else {}
+        raise
+
+
+def _chat_text(
+    *,
+    client: OpenAI,
+    model: str,
+    messages: list[dict],
+    timeout: int,
+    temperature: float | None,
+) -> str:
+    """Plain-text chat call (no JSON response_format)."""
+    create_kwargs: dict = {
+        "model": model,
+        "messages": messages,
+        "timeout": timeout,
+    }
+    _maybe_set_temperature(create_kwargs, model=model, temperature=temperature)
+    resp = client.chat.completions.create(**create_kwargs)
+    return (resp.choices[0].message.content or "").strip()
 
 _SCAFFOLDING_BASE_PROMPT = """You are an intelligent tutoring system for mathematical proofs. Your role is to help students understand proofs through adaptive scaffolding.
 
@@ -215,36 +319,245 @@ You MUST respond with valid JSON in this exact structure:
 - Always return valid JSON - use null (not "null" string) when scaffolding is not used
 """
 
-_PROOF_CONTEXT_A = """The student is learning about a proof that shows \"There are infinitely many triadic primes.\"
+_TASK_CONTEXT_A = """The learner is completing a data-analysis learning task using a preloaded animals dataset `df`.
 
-**Proof Summary:**
-- Monadic numbers: form 4k+1
-- Triadic numbers: form 4k+3
-- The proof shows that products of monadic numbers are monadic
-- It assumes finitely many triadic primes and constructs M = 4p₂...pₙ + 3
-- Shows no triadic prime divides M, and 2 doesn't divide M
-- Concludes all prime factors of M are monadic, so M is monadic
-- But M is clearly triadic (form 4(...)+3), creating a contradiction
+They can run Python code in the on-page code cells to explore the data. The dataset includes columns such as:
+Name, Species, Sex, Age_years, Fixed, Legs, Weight_lbs, Time_to_Adoption_weeks.
+
+Your job is to answer questions about the task and guide the learner, ideally by suggesting small, testable code steps and interpreting outputs.
 """
 
-_PROOF_CONTEXT_C = """The student is learning about a proof that shows: if p is prime and p divides (4n^2 + 1) for some integer n, then p \u2261 1 (mod 4).
+_TASK_CONTEXT_E = """The learner is completing a data-analysis learning task using a preloaded global food supply dataset `df`.
 
-**Proof Skeleton (high-level):**
-- Use contradiction: assume p \u2261 3 (mod 4), so p = 4k+3.
-- Let y = 2n so that y^2 + 1 = 4n^2 + 1 \u2261 0 (mod p), hence y^2 \u2261 -1 (mod p).
-- By Fermat's Little Theorem, y^{p-1} \u2261 1 (mod p).
-- But if p-1 = 4k+2, then y^{p-1} = (y^2)^{2k+1} \u2261 (-1)^{2k+1} = -1 (mod p), contradiction.
-- Conclude p \u2262 3 (mod 4); with p \u2260 2 this implies p \u2261 1 (mod 4).
+They can run Python code in the on-page code cells to explore the data. The dataset includes columns such as:
+Country, agricultural land as percent of land area (2017), pop density per sq km (2017),
+GDP per capita (PPP), percent overweight (2016), CO2 emissions per capita (2020),
+daily caloric supply, animal/vegetal protein supply, Religious Majority, Region, Landlocked?, Population (2017), and more.
+
+Your job is to answer questions about histograms and the task, guide the learner in making histograms / binned counts, and interpreting shape (skewness, peaks, gaps, and variability).
 """
 
+_TASK_CONTEXT_C = """The learner is studying linear regression using a deck of 12 slides (images).
 
-def get_scaffolding_system_prompt(proof_id: str) -> str:
+When the user asks a question, you may be given:
+- a 'general' mode (no specific slide selected), or
+- a 'slide' mode with the text extracted from the selected slide.
+
+Your job is to answer questions about linear regression and the slides, using the provided slide text as primary evidence when available.
+"""
+
+_TASK_CONTEXT_D = """The learner is studying histograms (interpreting shape) using a small deck of slides (images).
+
+When the user asks a question, you may be given:
+- a 'general' mode (no specific slide selected), or
+- a 'slide' mode with the text extracted from the selected slide.
+
+Your job is to answer questions about histograms and the slides, using the provided slide text as primary evidence when available.
+"""
+
+_SLIDES_CONFIG: dict[str, dict] = {
+    "C": {
+        "dir": os.path.join(APP_DIR, "img", "learning-c"),
+        "count": 12,
+        "ocr_cache": os.path.join(LOG_DIR, "slides", "learning_c_ocr.json"),
+        "index_cache": os.path.join(LOG_DIR, "slides", "learning_c_index.json"),
+    },
+    "D": {
+        "dir": os.path.join(APP_DIR, "img", "learning-d"),
+        "count": 9,
+        "ocr_cache": os.path.join(LOG_DIR, "slides", "learning_d_ocr.json"),
+        "index_cache": os.path.join(LOG_DIR, "slides", "learning_d_index.json"),
+    },
+}
+
+
+def _get_slides_cfg(proof_id: str) -> dict:
+    pid = str(proof_id or "").strip().upper()
+    if pid not in _SLIDES_CONFIG:
+        raise ValueError(f"Slides not configured for proof_id={pid}")
+    return _SLIDES_CONFIG[pid]
+
+
+def _load_slides_cache(cache_path: str) -> dict:
+    try:
+        if os.path.exists(cache_path):
+            with open(cache_path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+    return {}
+
+
+def _save_slides_cache(cache_path: str, cache: dict) -> None:
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+    tmp = cache_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, cache_path)
+
+
+def _load_slides_index_cache(cache_path: str) -> dict:
+    try:
+        if os.path.exists(cache_path):
+            with open(cache_path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+    return {}
+
+
+def _save_slides_index_cache(cache_path: str, cache: dict) -> None:
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+    tmp = cache_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, cache_path)
+
+
+def _slide_image_path(*, proof_id: str, slide_index_1based: int) -> str:
+    cfg = _get_slides_cfg(proof_id)
+    n = int(slide_index_1based)
+    count = int(cfg.get("count") or 0)
+    if n < 1 or n > count:
+        raise ValueError(f"slide index out of range (1-{count})")
+    return os.path.join(str(cfg["dir"]), f"slide{n}.png")
+
+
+def get_slide_data_url(*, proof_id: str, slide_index_1based: int) -> str:
+    slide_path = _slide_image_path(proof_id=proof_id, slide_index_1based=slide_index_1based)
+    if not os.path.exists(slide_path):
+        raise FileNotFoundError(f"Slide image not found: {slide_path}")
+    with open(slide_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
+
+
+def _ocr_slide_with_openai(*, client: OpenAI, slide_path: str) -> str:
+    with open(slide_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode("ascii")
+    data_url = f"data:image/png;base64,{b64}"
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are an OCR and slide transcription tool. "
+                "Extract ALL readable text from the slide image. "
+                "Return plain text only. Preserve headings and bullet lines when possible."
+            ),
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Transcribe this slide."},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ],
+        },
+    ]
+
+    return _chat_text(
+        client=client,
+        model=OPENAI_OCR_MODEL,
+        messages=messages,
+        timeout=60,
+        temperature=0.0,
+    )
+
+
+def get_slide_text(*, proof_id: str, slide_index_1based: int) -> str:
+    cfg = _get_slides_cfg(proof_id)
+    cache_path = str(cfg["ocr_cache"])
+    cache = _load_slides_cache(cache_path)
+    key = str(int(slide_index_1based))
+    if key in cache and isinstance(cache.get(key), str) and cache[key].strip():
+        return cache[key].strip()
+
+    slide_path = _slide_image_path(proof_id=proof_id, slide_index_1based=slide_index_1based)
+    if not os.path.exists(slide_path):
+        raise FileNotFoundError(f"Slide image not found: {slide_path}")
+
+    client = get_openai_client()
+    text = _ocr_slide_with_openai(client=client, slide_path=slide_path)
+    cache[key] = text or "(no text detected)"
+    _save_slides_cache(cache_path, cache)
+    return cache[key]
+
+
+def _summarize_slide_text(*, client: OpenAI, slide_text: str) -> str:
+    """Return a short, course-aligned 1–2 sentence summary with key terms."""
+    slide_text = (slide_text or "").strip()
+    if not slide_text or slide_text == "(no text detected)":
+        return "(No readable text detected on this slide.)"
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are summarizing ONE lecture slide for a learning tutor. "
+                "Write 1–2 concise sentences capturing the main takeaway, "
+                "and include 1–3 key terms in parentheses at the end. "
+                "Do not add extra commentary."
+            ),
+        },
+        {"role": "user", "content": slide_text},
+    ]
+
+    return _chat_text(
+        client=client,
+        model=OPENAI_SLIDES_INDEX_MODEL,
+        messages=messages,
+        timeout=60,
+        temperature=0.2,
+    )
+
+
+def get_slide_summary(*, proof_id: str, slide_index_1based: int) -> str:
+    cfg = _get_slides_cfg(proof_id)
+    cache_path = str(cfg["index_cache"])
+    cache = _load_slides_index_cache(cache_path)
+    key = str(int(slide_index_1based))
+    if key in cache and isinstance(cache.get(key), str) and cache[key].strip():
+        return cache[key].strip()
+
+    slide_text = get_slide_text(proof_id=proof_id, slide_index_1based=slide_index_1based)
+    client = get_openai_client()
+    summary = _summarize_slide_text(client=client, slide_text=slide_text)
+    cache[key] = summary or "(summary unavailable)"
+    _save_slides_index_cache(cache_path, cache)
+    return cache[key]
+
+
+def get_slides_index_summary(*, proof_id: str) -> str:
+    """Return a compact index (Slide 1–N) for general questions."""
+    cfg = _get_slides_cfg(proof_id)
+    count = int(cfg.get("count") or 0)
+    lines: list[str] = []
+    for i in range(1, count + 1):
+        try:
+            s = get_slide_summary(proof_id=proof_id, slide_index_1based=i)
+        except Exception as e:
+            s = f"(index unavailable: {e})"
+        # Keep each line short-ish
+        s = re.sub(r"\s+", " ", str(s)).strip()
+        lines.append(f"{i}. {s}")
+    return "\n".join(lines)
+
+
+def get_scaffolding_system_prompt(*, proof_id: str, task_context: str | None = None) -> str:
     pid = str(proof_id or 'A').strip().upper()
-    if pid == 'C':
-        ctx = _PROOF_CONTEXT_C
+    if pid == "C":
+        base_ctx = _TASK_CONTEXT_C
+    elif pid == "D":
+        base_ctx = _TASK_CONTEXT_D
+    elif pid == "E":
+        base_ctx = _TASK_CONTEXT_E
     else:
-        ctx = _PROOF_CONTEXT_A
-    return _SCAFFOLDING_BASE_PROMPT.replace('{PROOF_CONTEXT}', ctx)
+        base_ctx = _TASK_CONTEXT_A
+    if task_context and str(task_context).strip():
+        base_ctx = base_ctx + "\n\n=== Runtime Task Context (authoritative) ===\n" + str(task_context).strip()
+    return _SCAFFOLDING_BASE_PROMPT.replace('{PROOF_CONTEXT}', base_ctx)
 
 def create_chat_prompt(user_question):
     """Create the full prompt for the LLM"""
@@ -294,45 +607,137 @@ def chat():
         data = request.json
         user_question = data.get('question', '')
         proof_id = data.get('proofId', 'A')
+        reference_mode = str(data.get('referenceMode', 'general') or 'general').strip().lower()
+        reference_slide = data.get('referenceSlide', None)
+        reference_slides = data.get('referenceSlides', None)
+        reference_use_image = bool(data.get('referenceUseImage', False))
+        task_context_obj = data.get('taskContext', None)
         
         if not user_question:
             return jsonify({'error': 'Question is required'}), 400
         
         # Get OpenAI client
         client = get_openai_client()
+
+        # Build runtime context (slides: optionally include selected slide text)
+        runtime_ctx_parts: list[str] = []
+        if isinstance(task_context_obj, dict):
+            try:
+                runtime_ctx_parts.append("taskContext=" + json.dumps(task_context_obj, ensure_ascii=False))
+            except Exception:
+                runtime_ctx_parts.append(f"taskContext={str(task_context_obj)}")
+
+            # Explicit excerpt(s) from the learning material (authoritative evidence)
+            try:
+                excerpts: list[str] = []
+                ms_list = task_context_obj.get("materialSelections", None)
+                if isinstance(ms_list, list):
+                    excerpts = [str(x) for x in ms_list if isinstance(x, (str, int, float)) and str(x).strip()]
+                else:
+                    ms = task_context_obj.get("materialSelection", None)
+                    if isinstance(ms, str) and ms.strip():
+                        excerpts = [ms]
+
+                excerpts = [re.sub(r"\s+", " ", s).strip()[:1200] for s in excerpts if str(s).strip()]
+                if excerpts:
+                    runtime_ctx_parts.append("selectedMaterialExcerpts:\n" + "\n---\n".join(excerpts[:4]))
+            except Exception:
+                pass
+
+        pid = str(proof_id or "").strip().upper()
+        if pid in ('C', 'D'):
+            try:
+                slide_count = int(_get_slides_cfg(pid).get("count") or 0)
+            except Exception:
+                slide_count = 0
+            runtime_ctx_parts.append(f"referenceMode={reference_mode}")
+            if reference_mode == 'general':
+                # Provide a compact slide index so general questions stay aligned with the deck.
+                try:
+                    runtime_ctx_parts.append("slidesIndex:\n" + get_slides_index_summary(proof_id=pid))
+                except Exception as e:
+                    runtime_ctx_parts.append(f"slidesIndexError={str(e)}")
+            if reference_mode == 'slide' and reference_slide is not None:
+                try:
+                    slide_idx = int(reference_slide)
+                    slide_text = get_slide_text(proof_id=pid, slide_index_1based=slide_idx)
+                    runtime_ctx_parts.append(f"selectedSlide={slide_idx}")
+                    runtime_ctx_parts.append("selectedSlideText:\n" + slide_text)
+                except Exception as e:
+                    runtime_ctx_parts.append(f"selectedSlideError={str(e)}")
+
+            # Multi-slide references (preferred when user selects multiple)
+            slide_list: list[int] = []
+            try:
+                if isinstance(reference_slides, list) and reference_slides:
+                    slide_list = [int(x) for x in reference_slides]
+                elif isinstance(task_context_obj, dict) and isinstance(task_context_obj.get("referenceSlides"), list):
+                    slide_list = [int(x) for x in (task_context_obj.get("referenceSlides") or [])]
+            except Exception:
+                slide_list = []
+            slide_list = sorted({x for x in slide_list if 1 <= x <= slide_count})
+            if slide_list:
+                runtime_ctx_parts.append("selectedSlides=" + ",".join(str(x) for x in slide_list))
+                # Include text for each selected slide (OCR cached)
+                texts: list[str] = []
+                for x in slide_list[:4]:  # cap to avoid huge prompts
+                    try:
+                        texts.append(f"[Slide {x}]\n" + get_slide_text(proof_id=pid, slide_index_1based=x))
+                    except Exception as e:
+                        texts.append(f"[Slide {x}] (error: {e})")
+                runtime_ctx_parts.append("selectedSlidesText:\n" + "\n\n".join(texts))
+
+        runtime_ctx = "\n".join([p for p in runtime_ctx_parts if p])
         
         # Create messages for chat completion
-        messages = [
-            {"role": "system", "content": get_scaffolding_system_prompt(proof_id)},
-            {"role": "user", "content": create_chat_prompt(user_question)}
-        ]
+        system_msg = {"role": "system", "content": get_scaffolding_system_prompt(proof_id=proof_id, task_context=runtime_ctx)}
+        user_prompt = create_chat_prompt(user_question)
+
+        # Optional heavy mode: include the selected slide image directly for better fidelity.
+        # Only used when explicitly toggled.
+        if pid in ('C', 'D') and reference_mode == 'slide' and reference_use_image and reference_slide is not None:
+            try:
+                slide_idx = int(reference_slide)
+                data_url = get_slide_data_url(proof_id=pid, slide_index_1based=slide_idx)
+                messages = [
+                    system_msg,
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_prompt},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    },
+                ]
+            except Exception as e:
+                # Fall back to text-only if image attach fails
+                runtime_ctx_fallback = (runtime_ctx + f"\nselectedSlideImageError={str(e)}").strip()
+                system_msg = {"role": "system", "content": get_scaffolding_system_prompt(proof_id=proof_id, task_context=runtime_ctx_fallback)}
+                messages = [system_msg, {"role": "user", "content": user_prompt}]
+        else:
+            messages = [system_msg, {"role": "user", "content": user_prompt}]
         
-        # Call OpenAI API
-        response = client.chat.completions.create(
-            model=OPENAI_MODEL,
-            messages=messages,
-            temperature=0.7,
-            timeout=60,
-            response_format={"type": "json_object"}  # Force JSON response
+        # Choose model: if request includes an image, use a vision-capable model.
+        has_image = any(
+            isinstance(m, dict)
+            and isinstance(m.get("content"), list)
+            and any(isinstance(p, dict) and p.get("type") == "image_url" for p in (m.get("content") or []))
+            for m in messages
         )
-        
-        # Parse response
-        content = response.choices[0].message.content.strip()
-        
-        # Try to extract JSON if there's extra text
-        import re
-        json_match = re.search(r'\{.*\}', content, re.DOTALL)
-        if json_match:
-            content = json_match.group(0)
-        
+        model = OPENAI_MODEL_VISION if has_image else OPENAI_MODEL_TEXT
+
+        # Call OpenAI API (robust JSON mode with fallback)
         try:
-            result = json.loads(content)
-        except json.JSONDecodeError as e:
-            # If JSON parsing fails, return error
-            return jsonify({
-                'error': f'Invalid JSON from LLM: {str(e)}',
-                'raw_content': content[:200]  # First 200 chars for debugging
-            }), 500
+            result = _chat_json(
+                client=client,
+                model=model,
+                messages=messages,
+                max_completion_tokens=OPENAI_MAX_COMPLETION_TOKENS,
+                timeout=60,
+                temperature=OPENAI_TEMPERATURE,
+            )
+        except Exception as e:
+            return jsonify({'error': f'LLM call failed: {str(e)}'}), 500
         
         # Validate required fields
         if 'responseText' not in result and 'text' not in result:
@@ -410,18 +815,24 @@ def chat():
 
 @app.route('/api/code/execute', methods=['POST'])
 def execute_code():
-    """Execute student Python code against a preloaded animals dataset."""
+    """Execute student Python code against a preloaded dataset (depends on proofId)."""
     try:
         payload = request.json or {}
         code = payload.get("code", "")
+        proof_id = str(payload.get("proofId", "A") or "A").strip().upper()
         if not isinstance(code, str) or not code.strip():
             return jsonify({"error": "Code is required.", "stdout": "", "resultRepr": None}), 400
 
-        animals_csv = os.path.join(APP_DIR, "data", "animals.csv")
+        if proof_id == "E":
+            csv_path = os.path.join(APP_DIR, "data", "food.csv")
+            dataset_name = "food dataset"
+        else:
+            csv_path = os.path.join(APP_DIR, "data", "animals.csv")
+            dataset_name = "animals dataset"
         try:
-            df = pd.read_csv(animals_csv)
+            df = pd.read_csv(csv_path)
         except Exception as e:
-            return jsonify({"error": f"Failed to load animals dataset: {e}", "stdout": "", "resultRepr": None}), 500
+            return jsonify({"error": f"Failed to load {dataset_name}: {e}", "stdout": "", "resultRepr": None}), 500
 
         stdout_buf = io.StringIO()
         exec_globals: dict = {"__name__": "__student__", "df": df, "pd": pd}
@@ -444,16 +855,21 @@ def execute_code():
                 }
             ), 200
 
-        result_value = exec_locals.get("result", None)
-        try:
-            result_repr = repr(result_value)
-        except Exception:
-            result_repr = "<unrepresentable result>"
+        # If the student's code printed output, prefer stdout only to avoid duplicate
+        # representations (e.g., printing `result` and also returning its repr()).
+        stdout_text = stdout_buf.getvalue()
+        result_repr = None
+        if not (stdout_text and stdout_text.strip()):
+            result_value = exec_locals.get("result", None)
+            try:
+                result_repr = repr(result_value)
+            except Exception:
+                result_repr = "<unrepresentable result>"
 
         return jsonify(
             {
                 "error": None,
-                "stdout": stdout_buf.getvalue(),
+                "stdout": stdout_text,
                 "resultRepr": result_repr,
             }
         )
@@ -518,6 +934,23 @@ def log_study_start():
             **data,
             'eventType': 'study_start',
         })
+        return jsonify({'status': 'ok'})
+    except Exception as e:
+        return jsonify({'error': f'log error: {str(e)}'}), 500
+
+
+@app.route('/api/log/event', methods=['POST'])
+def log_event():
+    """Persist a generic client-side event for later analysis."""
+    try:
+        data = request.json or {}
+        session_id = str(data.get('sessionId', '')).strip()
+        if not session_id:
+            return jsonify({'error': 'sessionId is required'}), 400
+
+        safe_sid = _safe_session_id(session_id)
+        session_dir = os.path.join(LOG_DIR, 'sessions', safe_sid)
+        _append_jsonl(os.path.join(session_dir, 'events.jsonl'), data)
         return jsonify({'status': 'ok'})
     except Exception as e:
         return jsonify({'error': f'log error: {str(e)}'}), 500

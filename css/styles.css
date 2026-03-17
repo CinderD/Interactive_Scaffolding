@@ -168,3 +168,52 @@ body {
     animation: slideIn 0.3s ease-out; 
 }
 
+/* ==========================================
+   CODEMIRROR (left coding panel)
+   - Make editors taller by default
+   - Provide IDE-like syntax highlighting theme
+   ========================================== */
+.code-cell .CodeMirror {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    height: auto;
+    min-height: 220px; /* default taller editor */
+    border-radius: 8px;
+    border: 1px solid #cbd5e1; /* slate-300 */
+}
+
+.code-cell .CodeMirror-scroll {
+    min-height: 220px;
+}
+
+.code-cell .CodeMirror-gutters {
+    background: #0f172a; /* slate-900-ish for material-darker gutter harmony */
+    border-right: 1px solid rgba(255,255,255,0.08);
+}
+
+.code-cell .CodeMirror-linenumber {
+    color: rgba(226,232,240,0.55); /* slate-200 */
+}
+
+/* Slightly increase comment contrast (keep original hue) */
+.code-cell .CodeMirror .cm-comment {
+    filter: brightness(1.2);
+}
+
+/* Output panel: clearer + visually distinct from editor */
+.code-cell .code-output {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    min-height: 5.5rem;          /* taller default */
+    max-height: 14rem;           /* keep scroll for long output */
+    padding: 0.75rem 0.85rem;
+    /* Left accent bar + light output surface (more robust than ::before with scroll/overflow) */
+    background: linear-gradient(to right, #10b981 0 4px, #f8fafc 4px 100%);
+    color: #0f172a;              /* slate-900 */
+    border: 1px solid #cbd5e1;   /* slate-300 */
+    border-radius: 10px;
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
+}
+

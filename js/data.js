@@ -80,6 +80,13 @@ const PRESET_QUESTIONS_C = [
     { id: 12, text: "What do the line labels (L1)-(L6) correspond to in the argument?", scaffoldType: "explaining" },
 ];
 
+// D (Histograms) does not currently ship preset self-explanation questions.
+// We'll add them later once the fully symmetric study flow is wired.
+const PRESET_QUESTIONS_D = [];
+
+// E (Food histogram data-cycle) does not currently ship preset self-explanation questions.
+const PRESET_QUESTIONS_E = [];
+
 // Shared comprehension test: 7 items (Q1–Q4) from Formative Assessment: Linear Regression. Used by both Proof A and Proof C.
 const QUIZ_DATA_LINEAR_REGRESSION = [
     {
@@ -159,6 +166,65 @@ const QUIZ_DATA_A = QUIZ_DATA_LINEAR_REGRESSION;
 
 const QUIZ_DATA_C = QUIZ_DATA_LINEAR_REGRESSION;
 
+// D: Histogram interpretation quiz (6 items).
+// Note: Q4 has an overall context figure in the source, but the figure itself is not shown in the quiz.
+// We include the context statement in each Q4 item stem, per experiment design.
+const QUIZ_DATA_D = [
+    // Q3.* (hours of TV per week) — same histogram image reused
+    {
+        id: 1,
+        label: "3.1",
+        q: "A teacher surveys her students on how many hours of TV they watch per week. (See display for results.) How many students did the teacher survey?",
+        opts: ["8", "12", "18", "26"],
+        ans: 3,
+        image: "img/quiz-e/q3.png",
+    },
+    {
+        id: 2,
+        label: "3.2",
+        q: "A teacher surveys her students on how many hours of TV they watch per week. (See display for results.) How many students watch 13 hours of TV per week?",
+        opts: ["0", "1", "2", "3", "4"],
+        ans: 0,
+        image: "img/quiz-e/q3.png",
+    },
+    {
+        id: 3,
+        label: "3.3",
+        q: "A teacher surveys her students on how many hours of TV they watch per week. (See display for results.) How many students watch fewer than 4 hours of TV per week?",
+        opts: ["4", "9", "13", "17"],
+        ans: 2,
+        image: "img/quiz-e/q3.png",
+    },
+    {
+        id: 4,
+        label: "3.4",
+        q: "A teacher surveys her students on how many hours of TV they watch per week. (See display for results.) How many students watch 10 or more hours of TV per week?",
+        opts: ["1", "2", "3", "8"],
+        ans: 2,
+        image: "img/quiz-e/q3.png",
+    },
+    // Q4.* (mile run times) — same histogram image reused
+    {
+        id: 5,
+        label: "4.1",
+        q: "Context: The display below represents the distribution of mile run times for a sample of adult women.\n\nTrue or False: The number of women in the sample who could run a mile in under 10 minutes is six.",
+        opts: ["True", "False"],
+        ans: 1,
+        image: "img/quiz-e/q4.png",
+    },
+    {
+        id: 6,
+        label: "4.5",
+        q: "Context: The display below represents the distribution of mile run times for a sample of adult women.\n\nTrue or False: The majority of the women in the sample could run a mile in under 11.5 minutes.",
+        opts: ["True", "False"],
+        ans: 0,
+        image: "img/quiz-e/q4.png",
+    },
+];
+
+// E (food data-cycle) shares the same histograms comprehension quiz as D.
+const QUIZ_DATA_E = QUIZ_DATA_D;
+
 const STUDY_PROOFS = {
     A: {
         id: 'A',
@@ -173,6 +239,20 @@ const STUDY_PROOFS = {
         quizTitleHint: 'Refer to C on the left if needed.',
         presetQuestions: PRESET_QUESTIONS_C,
         quizData: QUIZ_DATA_C,
+    },
+    D: {
+        id: 'D',
+        name: 'D',
+        quizTitleHint: 'Refer to D on the left if needed.',
+        presetQuestions: PRESET_QUESTIONS_D,
+        quizData: QUIZ_DATA_D,
+    },
+    E: {
+        id: 'E',
+        name: 'E',
+        quizTitleHint: 'Refer to E on the left if needed.',
+        presetQuestions: PRESET_QUESTIONS_E,
+        quizData: QUIZ_DATA_E,
     },
 };
 

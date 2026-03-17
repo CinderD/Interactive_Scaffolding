@@ -9,6 +9,19 @@
  */
 async function fetchLLMResponse(questionText) {
     try {
+        const proofId = state?.currentProofId || 'A';
+        const referenceSlides = Array.isArray(state?.referenceSlides) ? state.referenceSlides : [];
+        const referenceMode = referenceSlides.length ? 'slide' : 'general';
+        const referenceSlide = referenceSlides.length ? referenceSlides[0] : (state?.referenceSlide || 1);
+        // Automatic behavior:
+        // - single selected slide => attach image (higher fidelity, heavier)
+        // - multiple selected slides => use OCR text for up to 4 slides (cheaper, faster)
+        const referenceUseImage = referenceSlides.length === 1;
+        const materialSelections = Array.isArray(state?.materialSelections) && state.materialSelections.length
+            ? state.materialSelections
+            : ((typeof state?.materialSelection === 'string' && state.materialSelection.trim()) ? [state.materialSelection.trim()] : []);
+        const isSlidesTask = (proofId === 'C' || proofId === 'D');
+
         const response = await fetch(`${CONFIG.API_BASE_URL}/api/chat`, {
             method: 'POST',
             headers: {
@@ -16,9 +29,24 @@ async function fetchLLMResponse(questionText) {
             },
             body: JSON.stringify({
                 question: questionText,
-                proofId: state?.currentProofId || 'A',
+                proofId,
                 conditionId: state?.currentConditionId || null,
                 phaseIndex: state?.studyPhaseIndex ?? null,
+                referenceMode,
+                referenceSlide,
+                referenceSlides,
+                referenceUseImage,
+                taskContext: {
+                    taskType: isSlidesTask ? 'slides' : 'data',
+                    proofId,
+                    phaseIndex: state?.studyPhaseIndex ?? null,
+                    conditionId: state?.currentConditionId ?? null,
+                    referenceMode,
+                    referenceSlide,
+                    referenceSlides,
+                    referenceUseImage,
+                    materialSelections,
+                }
             })
         });
         
@@ -83,6 +111,7 @@ function logScratch({ sessionId, turnIndex, maskId, maskedText, points, meta }) 
     if (!sessionId || !maskId) return;
     return postLog('/api/log/scratch', {
         sessionId,
+        prolificId: state?.prolificId || null,
         turnIndex,
         maskId,
         maskedText,
@@ -101,9 +130,24 @@ function logStudyStart({ sessionId, studyMode, studySequence }) {
     if (!sessionId) return;
     return postLog('/api/log/study_start', {
         sessionId,
+        prolificId: state?.prolificId || null,
         studyMode: studyMode ?? null,
         studySequence: Array.isArray(studySequence) ? studySequence : null,
         clientTs: new Date().toISOString(),
+    });
+}
+
+function logEvent(payload) {
+    if (!payload || !payload.sessionId) return;
+    return postLog('/api/log/event', {
+        ...payload,
+        prolificId: payload.prolificId ?? (state?.prolificId || null),
+        proofId: payload.proofId ?? (state?.currentProofId || null),
+        conditionId: payload.conditionId ?? (state?.currentConditionId || null),
+        phaseIndex: payload.phaseIndex ?? (state?.studyPhaseIndex ?? null),
+        studyMode: payload.studyMode ?? (state?.studyMode ?? null),
+        interactive: payload.interactive ?? (state?.isInteractive ?? null),
+        clientTs: payload.clientTs ?? new Date().toISOString(),
     });
 }
 
@@ -111,6 +155,7 @@ function logQuizSubmit({ sessionId, proofId, phaseIndex, conditionId, studyMode,
     if (!sessionId) return;
     return postLog('/api/log/quiz', {
         sessionId,
+        prolificId: state?.prolificId || null,
         proofId: proofId ?? null,
         phaseIndex: phaseIndex ?? null,
         conditionId: conditionId ?? null,

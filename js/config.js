@@ -28,6 +28,8 @@ const CONFIG = {
 // STATE MANAGEMENT
 // ==========================================
 let state = {
+    prolificId: null,
+    initialized: false,
     sessionId: null,
     turnCounter: 0,
     currentQuestionIndex: 0,
@@ -42,6 +44,25 @@ let state = {
     studyPhaseIndex: 0,
     currentConditionId: null,   // 'control' | 'experimental'
     currentProofId: 'A',        // 'A' | 'C'
+
+    // LLM reference controls (primarily for slides task / Proof C)
+    referenceMode: 'general',   // 'general' | 'slide'
+    referenceSlide: 1,          // legacy single select (kept for back-compat)
+    referenceSlides: [],        // 1-12, multi-select (preferred)
+    referenceUseImage: false,   // heavier but more accurate
+
+    // Optional: user-selected excerpt from learning material (explicit evidence)
+    materialSelection: null,    // legacy single selection (kept for back-compat)
+    materialSelections: [],     // array of excerpts (preferred)
+
+    // Timing proxies
+    phaseStartTsMs: null,       // when phase chat starts (client epoch ms)
+    firstLlmResponseTsMs: null, // first bot response render time (client epoch ms)
+    quizStartTsMs: null,        // when quiz view is shown (client epoch ms)
+
+    // Data-task written responses (free-form conclusions)
+    // Structure: { "<proofId>": { "<phaseIndex>": { "<promptId>": "<text>" } } }
+    dataTaskResponses: {},
 };
 
 let currentBlurEl = null;
