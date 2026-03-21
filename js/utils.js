@@ -55,25 +55,25 @@ function makeStudyPhase({ proofId, interactive }) {
     };
 }
 
-// Eight counterbalanced modes.
-// Goals per participant (2 phases):
-// - one Regression topic + one Histograms topic
-// - one Slides task + one Data-analysis task
-// - one Interactive + one Regular
-// Also counterbalance order (R→H vs H→R).
+// Gate: minimum questions per task before entering quiz.
+const MIN_QUESTIONS_PER_TASK = 3;
+window.MIN_QUESTIONS_PER_TASK = MIN_QUESTIONS_PER_TASK;
+
+// Eight counterbalanced modes with top-level intentionality grouping:
+// - Intentional group: slides only (C + D), no data task
+// - Unintentional group: data only (A + E), no slides task
+// Within each group: counterbalance order and interactive assignment.
 const STUDY_MODES = {
-    // Regression topic (R): Slides=C, Data=A
-    // Histograms topic (H): Slides=D, Data=E
-    // Order: R -> H
-    1: [makeStudyPhase({ proofId: 'C', interactive: true }), makeStudyPhase({ proofId: 'E', interactive: false })],
-    2: [makeStudyPhase({ proofId: 'C', interactive: false }), makeStudyPhase({ proofId: 'E', interactive: true })],
-    3: [makeStudyPhase({ proofId: 'A', interactive: true }), makeStudyPhase({ proofId: 'D', interactive: false })],
-    4: [makeStudyPhase({ proofId: 'A', interactive: false }), makeStudyPhase({ proofId: 'D', interactive: true })],
-    // Order: H -> R (flip of 1–4)
-    5: [makeStudyPhase({ proofId: 'E', interactive: false }), makeStudyPhase({ proofId: 'C', interactive: true })],
-    6: [makeStudyPhase({ proofId: 'E', interactive: true }), makeStudyPhase({ proofId: 'C', interactive: false })],
-    7: [makeStudyPhase({ proofId: 'D', interactive: false }), makeStudyPhase({ proofId: 'A', interactive: true })],
-    8: [makeStudyPhase({ proofId: 'D', interactive: true }), makeStudyPhase({ proofId: 'A', interactive: false })],
+    // Intentional (slides only): C + D
+    1: [makeStudyPhase({ proofId: 'C', interactive: true }), makeStudyPhase({ proofId: 'D', interactive: false })],
+    2: [makeStudyPhase({ proofId: 'C', interactive: false }), makeStudyPhase({ proofId: 'D', interactive: true })],
+    3: [makeStudyPhase({ proofId: 'D', interactive: true }), makeStudyPhase({ proofId: 'C', interactive: false })],
+    4: [makeStudyPhase({ proofId: 'D', interactive: false }), makeStudyPhase({ proofId: 'C', interactive: true })],
+    // Unintentional (data only): A + E
+    5: [makeStudyPhase({ proofId: 'A', interactive: true }), makeStudyPhase({ proofId: 'E', interactive: false })],
+    6: [makeStudyPhase({ proofId: 'A', interactive: false }), makeStudyPhase({ proofId: 'E', interactive: true })],
+    7: [makeStudyPhase({ proofId: 'E', interactive: true }), makeStudyPhase({ proofId: 'A', interactive: false })],
+    8: [makeStudyPhase({ proofId: 'E', interactive: false }), makeStudyPhase({ proofId: 'A', interactive: true })],
 };
 
 /**
@@ -1085,8 +1085,8 @@ function _updateMoveToQuizCta() {
     }
     if (hintEl) {
         hintEl.textContent = isSlidesTask
-            ? 'After you finish reading the slides on the left, click finish to start the quiz.'
-            : 'After you fill the blanks on the left, click submit to start the quiz.';
+            ? `After you finish reading the slides and ask at least ${MIN_QUESTIONS_PER_TASK} questions, click finish to start the quiz.`
+            : `After you fill the blanks and ask at least ${MIN_QUESTIONS_PER_TASK} questions, click submit to start the quiz.`;
     }
     if (btn) {
         const enabled = !!(state?.initialized && state?.sessionId && state?.prolificId && state?.currentConditionId);

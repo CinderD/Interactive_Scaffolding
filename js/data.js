@@ -159,6 +159,18 @@ const QUIZ_DATA_LINEAR_REGRESSION = [
         ],
         ans: 0,
         image: "img/quiz-a/q4.png"
+    },
+    {
+        id: 8,
+        label: "Attention check",
+        q: "Attention check: to show you are paying attention, please select option C.",
+        opts: [
+            "Option A",
+            "Option B",
+            "Option C",
+            "Option D"
+        ],
+        ans: 2
     }
 ];
 
@@ -219,6 +231,13 @@ const QUIZ_DATA_D = [
         opts: ["True", "False"],
         ans: 0,
         image: "img/quiz-e/q4.png",
+    },
+    {
+        id: 7,
+        label: "Attention check",
+        q: "Attention check: please select False for this item.",
+        opts: ["True", "False"],
+        ans: 1,
     },
 ];
 

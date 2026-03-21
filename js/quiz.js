@@ -6,6 +6,12 @@
  * Show quiz view
  */
 function showQuiz() {
+    const minQ = Number(window.MIN_QUESTIONS_PER_TASK || 3);
+    const asked = Number(state?.turnCounter || 0);
+    if (asked < minQ) {
+        window.alert(`Please ask at least ${minQ} questions in this task before entering the quiz. (${asked}/${minQ})`);
+        return;
+    }
     if (typeof window.stopQuizCountdown === 'function') {
         window.stopQuizCountdown();
     }
